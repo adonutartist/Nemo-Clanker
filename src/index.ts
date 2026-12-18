@@ -34,6 +34,10 @@ const app = new App({
     app.command('/randomgame', async ({ ack, respond }) => {
         await ack();
         const game = games[Math.floor(Math.random() * games.length)];
+        if (!game) {
+            await respond("No games available right now!");
+            return;
+        }
         await respond({
             response_type: "in_channel",
             text: `Random game: ${game.name}`,
