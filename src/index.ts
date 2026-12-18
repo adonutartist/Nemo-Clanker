@@ -17,6 +17,56 @@ const app = new App({
     app.message(/blue bucket lore|bucket lore|nemo's bucket lore/i, async ({ say }) => {
         await say("Oh shooo now you wanna know why nemo draws a blue bucket over his persona my persona and literally everything? well this thing has a lore involving a death of certain someoen rip :sob: Anyways so once when nemo was like 14years old, his mother asked him to go buy a new bucket from local market and gave him 500 inr thats like 5 usd (buckets cost like 1 usd here in my country) so i went and bought a blue bucket that was like smoller than usual bucket size for the price of 3 usd aka 300 inr and then my mum frikin started killing me and asked me to return it and he went but that shopkeeper wouldn't return so then he was punished to use tht bucket to bath and never allowed to use shower :sonnn: yeh this is true he used it for like 3 yrs and when he was 17 his mom threw the bucket away during a festival when we clean our house... she threw it away without asking me and that time nemo was lowkey attached with that bucket lol so yeh RIP bucket he will be remembered hence he draws it everywhere :3 cute righttt?")
     });
+    const games = [
+        {
+            name: "Nemo Loves Clicks",
+            description: "The 1st game Nemo made, its Cookie Clicker but you gotta touch Silly Goober Nemos :3",
+            url: "https://nemo-loves-clicks.vercel.app/",
+            image: "https://hackclub.enterprise.slack.com/files/U0B7PE0FJ93/F0CTZL1GX2A/image.png"
+        },
+        {
+            name: "How Many Ping Pong Balls Are Enough Ping Pong Balls?",
+            description: "The latest game made by nemo and also the first gud complete game nemo made for a jam (MFG Gambler's Jam by Jame Gam YSWS and RetroCow). Its a bullet hell where u min max on ping pong ball related upgrades :D its lore doesn't make sense right now because the end boss didn't make it into the game ;-;",
+            url: "https://nemo-someone.itch.io/how-many-ping-pong-balls-are-enough-ping-pong-balls",
+            image: "https://hackclub.enterprise.slack.com/files/U0B7PE0FJ93/F0CUW1HCT6C/image.png"
+        }
+    ];
+    app.command('/randomgame', async ({ ack, respond }) => {
+        await ack();
+        const game = games[Math.floor(Math.random() * games.length)];
+        await respond({
+            response_type: "in_channel",
+            text: `Random game: ${game.name}`,
+            blocks: [
+                {
+                    type: "section",
+                    text: {
+                        type: "mrkdwn",
+                        text: `*${game.name}*\n${game.description}`
+                    }
+                },
+                {
+                    type: "image",
+                    image_url: game.image,
+                    alt_text: game.name
+                },
+                {
+                    type: "actions",
+                    elements: [
+                        {
+                            type: "button",
+                            text: {
+                                type: "plain_text",
+                                text: "PLAY NOW"
+                            },
+                            url: game.url,
+                            style: "primary"
+                        }
+                    ]
+                }
+            ]
+        });
+    });
     await app.start(process.env.PORT || 3000);
     app.logger.info('Clankers heart beats yet again :b');
 })();
