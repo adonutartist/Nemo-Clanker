@@ -6,6 +6,11 @@ const app = new App({
     signingSecret: process.env.SLACK_SIGNING_SECRET!,
 });
 (async () => {
+    app.event('member_joined_channel', async ({ event, say}) => {
+        if (event.channel === process.env.CHANNEL_ID) {
+            await say(`Hey <@${event.user}>, thanks for joining but I do recommend you to leave :D This channel is made for krazy experiments that Nemo conducts from time to time and unless you find it fun to be a cute consumer guinea pig you should leave :b`)
+        }
+    });
     await app.start(process.env.PORT || 3000);
     app.logger.info('Clankers heart beats yet again :b');
 })();
