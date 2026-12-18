@@ -1,3 +1,5 @@
+<img width="512" height="512" alt="clanker" src="https://github.com/user-attachments/assets/1c0e8d6e-496f-4020-b146-e5f996dda582" />
+
 # Nemo-Clanker
 
 A small Slack bot made for Advent YSWS. It welcomes people, knows a little too much lore, shares games, and doesn't keep track of coding time because that was too hard to implement.
