@@ -1,7 +1,132 @@
 import { App } from "@slack/bolt";
 import { config } from "dotenv";
+import { randomBytes } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 config();
+const HACKATIME_FILE = ".hackatime.json";
+type HackatimeData = {
+    accessToken: string;
+    slackId: string;
+    date: string;
+    notifiedHours: number;
+};
+async function loadHackatimeData(): Promise<HackatimeData | null> {
+    try {
+        return JSON.parse(
+            await readFile(HACKATIME_FILE, "utf8")
+        ) as HackatimeData
+    } catch {
+        return null;
+    }
+}
+async function saveHackatimeData(data: HackatimeData) {
+    await writeFile(HACKATIME_FILE, JSON.stringify(data, null, 2));
+}
+function getISTDate(): string {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(new Date());
+    const get = (type: string) =>
+        parts.find(part => part.type === type)?.value ?? "";
+    return `${get("year")}-${get("month")}-${get("day")}`;
+}
+const oauthStates = new Set<string>();
 const app = new App({
+    customRoutes: [
+        {
+            path: "/hackatime/login",
+            method: ["GET"],
+            handler: (req, res) => {
+                const clientId = process.env.HACKATIME_CLIENT_ID;
+                const redirectUri = process.env.HACKATIME_REDIRECT_URI;
+                if (!clientId || !redirectUri) {
+                    res.writeHead(500);
+                    res.end("Hackatime environment variables are missing.");
+                    return;
+                }
+                const state = randomBytes(32).toString("hex");
+                oauthStates.add(state);
+                const url = new URL("https://hackatime.hackclub.com/oauth/authorize");
+                url.searchParams.set("client_id", clientId);
+                url.searchParams.set("redirect_uri", redirectUri);
+                url.searchParams.set("response_type", "code");
+                url.searchParams.set("state", state);
+                res.writeHead(302, { Location: url.toString() });
+                res.end();
+            }
+        },
+        {
+            path: "/oauth/callback",
+            method: ["GET"],
+            handler: async (req, res) => {
+                try {
+                    const url = new URL(req.url ?? "/", "http://localhost");
+                    const code = url.searchParams.get("code");
+                    const state = url.searchParams.get("state");
+
+                    if (!state || !oauthStates.delete(state) || !code) {
+                        res.writeHead(400);
+                        res.end("Invalid OAuth state or missing authorization code.");
+                        return;
+                    }
+                    const tokenResponse = await fetch(
+                        "https://hackatime.hackclub.com/oauth/token",
+                        {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/x-www-form-urlencoded"
+                            },
+                            body: new URLSearchParams({
+                                client_id: process.env.HACKATIME_CLIENT_ID!,
+                                client_secret: process.env.HACKATIME_CLIENT_SECRET!,
+                                code,
+                                redirect_uri: process.env.HACKATIME_REDIRECT_URI!,
+                                grant_type: "authorization_code"
+                            })
+                        }
+                    );
+                    const tokenData = await tokenResponse.json() as {
+                        access_token?: string;
+                    };
+                    if (!tokenResponse.ok || !tokenData.access_token) {
+                        throw new Error("Hackatime token exchange failed.");
+                    }
+                    const profileResponse = await fetch(
+                        "https://hackatime.hackclub.com/api/v1/authenticated/me",
+                        {
+                            headers: {
+                                Authorization: `Bearer ${tokenData.access_token}`
+                            }
+                        }
+                    );
+                    const profile = await profileResponse.json() as {
+                        slack_id?: string;
+                    };
+                    if (!profileResponse.ok || !profile.slack_id) {
+                        throw new Error("Could not retrieve your Hackatime Slack ID.");
+                    }
+                    const previous = await loadHackatimeData();
+                    await saveHackatimeData({
+                        accessToken: tokenData.access_token,
+                        slackId: profile.slack_id,
+                        date: previous?.date ?? "",
+                        notifiedHours: previous?.notifiedHours ?? 0
+                    });
+                    res.writeHead(200, {
+                        "Content-Type": "text/plain; charset=utf-8"
+                    });
+                    res.end("Hackatime connected successfully! You can close this page.");
+                } catch (error) {
+                    console.error("Hackatime OAuth error:", error);
+                    res.writeHead(500);
+                    res.end("Hackatime connection failed. Check the bot logs.");
+                }
+            }
+        }
+    ],
     token: process.env.SLACK_BOT_TOKEN!,
     signingSecret: process.env.SLACK_SIGNING_SECRET!,
 });
@@ -71,6 +196,53 @@ const app = new App({
             ]
         });
     });
+    let checkingHackatime = false;
+    const checkHackatimeTime = async () => {
+        if (checkingHackatime) return;
+        checkingHackatime = true;
+        try {
+            const data = await loadHackatimeData();
+            if (!data) return;
+            const today = getISTDate();
+            const response = await fetch(
+                `https://hackatime.hackclub.com/api/v1/authenticated/hours?${new URLSearchParams({
+                    start_date: today,
+                    end_date: today
+                })}`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${data.accessToken}`
+                    }
+                }
+            );
+            if (!response.ok) {
+                throw new Error(`Hackatime API returned ${response.status}`);
+            }
+            const result = await response.json() as {
+                total_seconds: number;
+            };
+            if (data.date !== today) {
+                data.date = today;
+                data.notifiedHours = 0;
+            }
+            const completedHours = Math.floor(result.total_seconds / 3600);
+            while (data.notifiedHours < completedHours) {
+                const milestone = data.notifiedHours + 1;
+                await app.client.chat.postMessage({
+                    channel: process.env.CHANNEL_ID!,
+                    text: `<@${data.slackId}> you've completed ${milestone} hour${milestone === 1 ? "" : "s"} of coding today! :hourglass_flowing_sand:`
+                });
+                data.notifiedHours = milestone;
+                await saveHackatimeData(data);
+            }
+        } catch (error) {
+            console.error("Hackatime tracking error:", error);
+        } finally {
+            checkingHackatime = false;
+        }
+    };
+    void checkHackatimeTime();
+    setInterval(() => void checkHackatimeTime(), 60_000);
     await app.start(process.env.PORT || 3000);
     app.logger.info('Clankers heart beats yet again :b');
 })();
